@@ -67,7 +67,7 @@ git clone https://github.com/sfauvart/esp32-s2-mcz
 cp secrets.yaml.template secrets.yaml
 ```
 
-Renseignez dans `secrets.yaml` vos accès WiFi, les mots de passe et l'identifiant de votre télécommande (`mcz_remote_id`).
+Renseignez dans `secrets.yaml` vos accès WiFi, le mot de passe du point d'accès de secours, la clé de chiffrement de l'API (qui sécurise aussi les mises à jour OTA) et l'identifiant de votre télécommande (`mcz_remote_id`).
 
 La configuration demande ESPHome 2025.11 ou plus récent : pensez à mettre à jour l'image (`sudo podman pull ghcr.io/esphome/esphome`).
 
@@ -118,3 +118,4 @@ g++ -std=c++17 -Wall -Wextra -I components/mcz_rf_driver tests/test_protocol.cpp
 - Le framework passe d'Arduino à ESP-IDF : faites de préférence ce premier flash en USB.
 - Les entités de réglage ont été renommées et le mode ainsi que les ventilateurs sont devenus des listes de choix : mettez à jour vos tableaux de bord Home Assistant. L'action `send_rf_code` est inchangée.
 - Ajoutez `mcz_remote_id` dans votre `secrets.yaml`.
+- Les mises à jour OTA sont désormais chiffrées avec la clé de l'API (`api_encryption_key`) : `ota_esphome_password` n'est plus utilisé. Un module qui tourne encore avec l'ancien firmware attend le mot de passe : flashez-le en USB pour cette migration.
