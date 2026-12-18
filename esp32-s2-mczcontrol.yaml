@@ -1,21 +1,28 @@
 esphome:
   name: esp32-s2-mcz-bridge
   friendly_name: "ESP32 S2 MCZ RF Control"
+  # remote_transmitter.non_blocking et les actions API utilisées ici
+  min_version: 2025.11.0
 
 esp32:
   board: lolin_s2_mini
   framework:
-    type: arduino
+    # ESP-IDF : serveur web natif (esp_http_server) plus stable et plus sobre
+    # en RAM que la pile AsyncWebServer du framework Arduino.
+    type: esp-idf
 
-# logger:
-#   level: DEBUG
+# Logs disponibles via l'API (Home Assistant / esphome logs) et la page web,
+# sans sortie USB/UART.
+logger:
+  baud_rate: 0
 
 api:
   encryption:
     key: !secret api_encryption_key
-
-  services:
-    - service: send_rf_code
+  # Même nom et mêmes paramètres que la version précédente : les automatisations
+  # Home Assistant existantes (esphome.esp32_s2_mcz_bridge_send_rf_code) restent valables.
+  actions:
+    - action: send_rf_code
       variables:
         identifier: string
         modes: int
@@ -25,7 +32,7 @@ api:
         fan2: int
       then:
         - lambda: |-
-            id(mon_driver_mcz)->send_command(identifier, modes, user, power, fan1, fan2);
+            id(mcz).send_command(identifier, modes, user, power, fan1, fan2);
 
 ota:
   - platform: esphome
@@ -34,16 +41,16 @@ ota:
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
+  # Module alimenté sur secteur : pas d'économie d'énergie WiFi (source
+  # classique de décrochages sur ESP32-S2).
+  power_save_mode: none
 
-  # Enable fallback hotspot (captive portal) in case wifi connection fails
+  # Point d'accès de secours si le WiFi est indisponible
   ap:
     ssid: "ESP32 S2 MCZ RF Fallback Hotspot"
     password: !secret wifi_fallback_password
 
 captive_portal:
-
-http_request:
-  verify_ssl: false
 
 web_server:
   port: 80
@@ -54,84 +61,144 @@ external_components:
       path: components
     components:
       - mcz_rf_driver
-    refresh: always
+
+# Émission matérielle via le périphérique RMT : le timing Manchester est
+# généré par le matériel, sans bloquer le CPU ni couper les interruptions.
+remote_transmitter:
+  id: rf_tx
+  pin: GPIO15 # FS1000A DATA (GPIO15 = LED bleue du S2 mini)
+  carrier_duty_percent: 100% # RF 433 MHz : pas de sous-porteuse
+  non_blocking: true
 
 mcz_rf_driver:
-  id: mon_driver_mcz
-  pin: 15 # GPIO15 avec led du s2 mini
+  id: mcz
+  transmitter_id: rf_tx
+
+script:
+  # Envoie une commande avec les valeurs courantes des entités ci-dessous
+  - id: mcz_send
+    then:
+      - lambda: |-
+          auto to_int = [](float v) { return std::isnan(v) ? -1 : static_cast<int>(lroundf(v)); };
+          id(mcz).send_command(
+              id(rf_id_input).state,
+              static_cast<int>(id(rf_mode).active_index().value_or(0)),
+              to_int(id(rf_user).state),
+              to_int(id(rf_power).state),
+              static_cast<int>(id(rf_fan1).active_index().value_or(0)),
+              static_cast<int>(id(rf_fan2).active_index().value_or(7)));
 
 text:
-  # Identifiant de la télécommande sur 7 chiffres
+  # Identifiant de la télécommande (7 chiffres, voir secrets.yaml)
   - platform: template
-    name: "MCZ Identifier"
+    name: "MCZ Identifiant télécommande"
     id: rf_id_input
+    entity_category: config
     optimistic: true
+    restore_value: true
     min_length: 1
-    max_length: 7
+    max_length: 8
     mode: text
-    initial_value: "9977346"
+    initial_value: !secret mcz_remote_id
+
+select:
+  # L'ordre des options correspond à la valeur envoyée (index 0, 1, 2…)
+  - platform: template
+    name: "MCZ Mode"
+    id: rf_mode
+    optimistic: true
+    restore_value: true
+    options: ["OFF", "ON", "AUTO", "ECO"]
+    initial_option: "OFF"
+
+  - platform: template
+    name: "MCZ Ventilateur 1"
+    id: rf_fan1
+    optimistic: true
+    restore_value: true
+    options: ["0", "1", "2", "3", "4", "5", "Auto"]
+    initial_option: "Auto"
+
+  - platform: template
+    name: "MCZ Ventilateur 2"
+    id: rf_fan2
+    optimistic: true
+    restore_value: true
+    options: ["0", "1", "2", "3", "4", "5", "Auto", "Absent"]
+    initial_option: "Absent"
 
 number:
-  # Modes => 0 OFF | 1 ON | 2 AUTO | 3 ECO
   - platform: template
-    name: "MCZ Modes"
-    id: rf_modes_input
-    min_value: 0
-    max_value: 3
-    step: 1
+    name: "MCZ Puissance"
+    id: rf_power
     optimistic: true
-    initial_value: 0
-
-  # User => 0 à 3  par defaut = 2
-  - platform: template
-    name: "MCZ User"
-    id: rf_user_input
-    min_value: 0
-    max_value: 3
-    step: 1
-    optimistic: true
-    initial_value: 2
-
-  # Power => 1 à 5
-  - platform: template
-    name: "MCZ Power"
-    id: rf_power_input
+    restore_value: true
     min_value: 1
     max_value: 5
     step: 1
-    optimistic: true
     initial_value: 1
 
-  # Vitesse Ventilateur 1 => 0 à 5, 6 pour auto
+  # User => 0 à 3, 2 par défaut
   - platform: template
-    name: "RF Fan 1 Speed (6 = auto)"
-    id: rf_fan1_input
-    min_value: 0
-    max_value: 6
-    step: 1
+    name: "MCZ User"
+    id: rf_user
+    entity_category: config
     optimistic: true
-
-  # Vitesse Ventilateur 2 => 0 à 5, 6 pour auto, 7 si non disponible
-  - platform: template
-    name: "RF Fan 2 Speed (6 = auto)"
-    id: rf_fan2_input
+    restore_value: true
     min_value: 0
-    max_value: 7
+    max_value: 3
     step: 1
-    optimistic: true
-    initial_value: 7
+    initial_value: 2
 
 button:
   - platform: template
-    name: "Envoyer Commande Configurable"
+    name: "MCZ Envoyer la commande"
     on_press:
-      - lambda: |-
-          // Récupération des valeurs des inputs
-          std::string id_val = id(rf_id_input).state;
-          int modes_val = id(rf_modes_input).state;
-          int user_val = id(rf_user_input).state;
-          int pwr_val = id(rf_power_input).state;
-          int fan1_val = id(rf_fan1_input).state;
-          int fan2_val = id(rf_fan2_input).state;
+      - script.execute: mcz_send
 
-          id(mon_driver_mcz)->send_command(id_val, modes_val, user_val, pwr_val, fan1_val, fan2_val);
+  - platform: template
+    name: "MCZ Allumer"
+    on_press:
+      - select.set:
+          id: rf_mode
+          option: "ON"
+      - script.execute: mcz_send
+
+  - platform: template
+    name: "MCZ Éteindre"
+    on_press:
+      - select.set:
+          id: rf_mode
+          option: "OFF"
+      - script.execute: mcz_send
+
+  - platform: restart
+    name: "Redémarrer"
+
+  - platform: safe_mode
+    name: "Redémarrer en mode sans échec"
+
+# --- Diagnostic : à surveiller dans l'historique Home Assistant ---
+debug:
+  update_interval: 60s
+
+sensor:
+  - platform: debug
+    free:
+      name: "Heap libre"
+    block:
+      name: "Plus grand bloc libre"
+    loop_time:
+      name: "Durée de boucle"
+
+  - platform: uptime
+    name: "Uptime"
+
+  - platform: wifi_signal
+    name: "Signal WiFi"
+    update_interval: 60s
+
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: "Raison du dernier reset"

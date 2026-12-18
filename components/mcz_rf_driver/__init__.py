@@ -1,22 +1,33 @@
 import esphome.codegen as cg
+from esphome.components import remote_transmitter
+from esphome.components.remote_base import CONF_TRANSMITTER_ID
 import esphome.config_validation as cv
-from esphome.const import CONF_ID, CONF_PIN
+from esphome.const import CONF_ID
 
-# Définition des namespaces correspondant au C++
+DEPENDENCIES = ["remote_transmitter"]
+
+CONF_REPEAT = "repeat"
+
 mcz_rf_ns = cg.esphome_ns.namespace("mcz_rf_driver")
 MCZRFTransmitter = mcz_rf_ns.class_("MCZRFTransmitter", cg.Component)
 
-# Schéma de configuration YAML
 CONFIG_SCHEMA = cv.Schema(
     {
         cv.GenerateID(): cv.declare_id(MCZRFTransmitter),
-        cv.Required(CONF_PIN): cv.int_,  # On demande un entier pour le PIN
+        # Le remote_transmitter (RMT) qui émet le signal sur la broche du FS1000A
+        cv.GenerateID(CONF_TRANSMITTER_ID): cv.use_id(
+            remote_transmitter.RemoteTransmitterComponent
+        ),
+        # Nombre de trames émises par commande (5 comme la télécommande d'origine)
+        cv.Optional(CONF_REPEAT, default=5): cv.int_range(min=1, max=20),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
 
 async def to_code(config):
-    # Création de l'objet C++ : new MCZRFTransmitter(pin)
-    var = cg.new_Pvariable(config[CONF_ID], config[CONF_PIN])
-    # Enregistrement du composant pour qu'il ait accès à setup() / loop()
+    var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
+
+    transmitter = await cg.get_variable(config[CONF_TRANSMITTER_ID])
+    cg.add(var.set_transmitter(transmitter))
+    cg.add(var.set_repeat(config[CONF_REPEAT]))

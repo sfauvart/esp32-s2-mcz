@@ -1,55 +1,36 @@
 #pragma once
 
-#include "esphome.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include <string>
+
+#include "esphome/components/remote_base/remote_base.h"
+#include "esphome/core/component.h"
+#include "mcz_protocol.h"
 
 namespace esphome {
 namespace mcz_rf_driver {
 
-struct s_Octet {
-  short int O_MSB_Id;
-  short int O_ISB_Id;
-  short int O_LSB_Id;
-  short int O_Parameter1;
-  short int O_Parameter2;
-  short int O_MSB_CRC;
-  short int O_LSB_CRC;
-};
-
-struct s_Packet {
-  short int *num_packet;
-  int tabPacket[7];
-};
-
+/// Envoie des commandes MCZ via un `remote_transmitter` (périphérique RMT).
+///
+/// Le timing du signal est généré par le matériel : le CPU, les interruptions
+/// et le WiFi restent disponibles pendant l'émission.
 class MCZRFTransmitter : public Component {
-public:
-  MCZRFTransmitter(int pin) { this->pin_ = pin; }
+ public:
+  void set_transmitter(remote_base::RemoteTransmitterBase *transmitter) { this->transmitter_ = transmitter; }
+  void set_repeat(uint8_t repeat) { this->repeat_ = repeat; }
 
-  void setup() override;
-  void send_command(std::string identifier, int modes, int user, int power,
-                    int fan1, int fan2);
+  void dump_config() override;
+  float get_setup_priority() const override { return setup_priority::DATA; }
 
-protected:
-  int pin_;
-  unsigned short good_crc;
-  unsigned short bad_crc;
-  unsigned short text_length;
+  /// Identifiant sous forme de texte (tel que saisi dans Home Assistant).
+  /// Renvoie false si un paramètre est invalide (rien n'est émis).
+  bool send_command(const std::string &identifier, int mode, int user, int power, int fan1, int fan2);
+  bool send_command(uint32_t remote_id, int mode, int user, int power, int fan1, int fan2);
+  bool send_command(const MczCommand &cmd);
 
-private:
-  void update_good_crc(unsigned short ch);
-  void augment_message_for_good_crc();
-  void update_bad_crc(unsigned short ch);
-  s_Octet Convert2Databytes(std::string identifier, int modes, int user,
-                            int power, int fan1, int fan2);
-  void Calcul_Crc(struct s_Octet *oct);
-  int parite_paire(unsigned short nombre);
-  s_Packet encapsule(struct s_Octet *oct);
-  void IRAM_ATTR manchester_send(uint16_t t);
-  void IRAM_ATTR manchester_send_bit(int8_t b);
-  void manchester_send_trame(struct s_Packet *Pack, int repeat);
+ protected:
+  remote_base::RemoteTransmitterBase *transmitter_{nullptr};
+  uint8_t repeat_{protocol::DEFAULT_REPEAT};
 };
 
-} // namespace mcz_rf_driver
-} // namespace esphome
+}  // namespace mcz_rf_driver
+}  // namespace esphome

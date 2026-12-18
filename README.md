@@ -67,6 +67,10 @@ git clone https://github.com/sfauvart/esp32-s2-mcz
 cp secrets.yaml.template secrets.yaml
 ```
 
+Renseignez dans `secrets.yaml` vos accès WiFi, les mots de passe et l'identifiant de votre télécommande (`mcz_remote_id`).
+
+La configuration demande ESPHome 2025.11 ou plus récent : pensez à mettre à jour l'image (`sudo podman pull ghcr.io/esphome/esphome`).
+
 puis de lancer la commande suivante si c'est la toute première configuration (en USB en appuyant sur le bouton lors du branchement):
 
 ```shell
@@ -85,6 +89,32 @@ sudo podman run --rm -v "${PWD}":/config -it ghcr.io/esphome/esphome run esp32-s
 
 ![home assistant](photos/homeassistant.png)
 
+Le module expose :
+
+- **MCZ Mode** (OFF / ON / AUTO / ECO), **MCZ Puissance** (1 à 5), **MCZ Ventilateur 1** et **MCZ Ventilateur 2** (0 à 5, Auto, Absent pour le 2) ;
+- les boutons **MCZ Envoyer la commande**, **MCZ Allumer** et **MCZ Éteindre** (ils envoient les réglages courants avec le mode ON ou OFF) ;
+- l'action `esphome.esp32_s2_mcz_bridge_send_rf_code` (paramètres `identifier`, `modes`, `user`, `power`, `fan1`, `fan2`) pour les automatisations ;
+- des capteurs de diagnostic : mémoire libre, plus grand bloc libre, durée de boucle, uptime, signal WiFi et raison du dernier reset.
+
+Les réglages sont conservés après un redémarrage. Ils ne sont envoyés au poêle que sur appui d'un bouton ou appel de l'action : un redémarrage du module n'envoie jamais de commande.
+
 Il est alors possible de programmer les allumages et éxtinction du poêle depuis Home Assistant, et donc même depuis son téléphone.
 
 Couplé avec une prise de courant intelligente avec surveillance de l'énergie (SONOFF S60ZBTPF par exemple) il est possible de savoir si le poele a bien reçu les instructions d'allumage ou d'extinction et permet d'avoir une solution de secours pour éteindre le feu en cas de problème.
+
+## Fonctionnement du driver
+
+Le composant `components/mcz_rf_driver` encode les trames (`mcz_protocol.cpp`, sans dépendance à ESPHome) et les confie au composant `remote_transmitter` d'ESPHome.
+Le signal est généré par le périphérique RMT de l'ESP32 : le CPU, les interruptions et le WiFi restent disponibles pendant l'émission (environ 0,5 s par commande).
+
+Les tests de l'encodage s'exécutent sur PC :
+
+```shell
+g++ -std=c++17 -Wall -Wextra -I components/mcz_rf_driver tests/test_protocol.cpp components/mcz_rf_driver/mcz_protocol.cpp -o /tmp/test_mcz && /tmp/test_mcz
+```
+
+## Migration depuis la première version
+
+- Le framework passe d'Arduino à ESP-IDF : faites de préférence ce premier flash en USB.
+- Les entités de réglage ont été renommées et le mode ainsi que les ventilateurs sont devenus des listes de choix : mettez à jour vos tableaux de bord Home Assistant. L'action `send_rf_code` est inchangée.
+- Ajoutez `mcz_remote_id` dans votre `secrets.yaml`.
