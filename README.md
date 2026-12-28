@@ -67,9 +67,9 @@ git clone https://github.com/sfauvart/esp32-s2-mcz
 cp secrets.yaml.template secrets.yaml
 ```
 
-Renseignez dans `secrets.yaml` vos accès WiFi, le mot de passe du point d'accès de secours, la clé de chiffrement de l'API (qui sécurise aussi les mises à jour OTA) et l'identifiant de votre télécommande (`mcz_remote_id`).
+Renseignez dans `secrets.yaml` vos accès WiFi, le mot de passe du point d'accès de secours, la clé de chiffrement de l'API (qui sécurise aussi les mises à jour OTA) l'identifiant de votre télécommande (`mcz_remote_id`), le code du garage (`garage_code`) et les identifiants de la page web (`web_username`, `web_password`).
 
-La configuration demande ESPHome 2025.11 ou plus récent : pensez à mettre à jour l'image (`sudo podman pull ghcr.io/esphome/esphome`).
+La configuration demande ESPHome 2026.12 ou plus récent : pensez à mettre à jour l'image (`sudo podman pull ghcr.io/esphome/esphome`).
 
 puis de lancer la commande suivante si c'est la toute première configuration (en USB en appuyant sur le bouton lors du branchement):
 
@@ -94,6 +94,7 @@ Le module expose :
 - **MCZ Mode** (OFF / ON / AUTO / ECO), **MCZ Puissance** (1 à 5), **MCZ Ventilateur 1** et **MCZ Ventilateur 2** (0 à 5, Auto, Absent pour le 2) ;
 - les boutons **MCZ Envoyer la commande**, **MCZ Allumer** et **MCZ Éteindre** (ils envoient les réglages courants avec le mode ON ou OFF) ;
 - l'action `esphome.esp32_s2_mcz_bridge_send_rf_code` (paramètres `identifier`, `modes`, `user`, `power`, `fan1`, `fan2`) pour les automatisations ;
+- le bouton **Garage Actionner**, le champ **Garage Code** et l'action `esphome.esp32_s2_mcz_bridge_send_garage_code` (paramètre `code`), voir ci-dessous ;
 - des capteurs de diagnostic : mémoire libre, plus grand bloc libre, durée de boucle, uptime, signal WiFi et raison du dernier reset.
 
 Les réglages sont conservés après un redémarrage. Ils ne sont envoyés au poêle que sur appui d'un bouton ou appel de l'action : un redémarrage du module n'envoie jamais de commande.
@@ -101,6 +102,16 @@ Les réglages sont conservés après un redémarrage. Ils ne sont envoyés au po
 Il est alors possible de programmer les allumages et éxtinction du poêle depuis Home Assistant, et donc même depuis son téléphone.
 
 Couplé avec une prise de courant intelligente avec surveillance de l'énergie (SONOFF S60ZBTPF par exemple) il est possible de savoir si le poele a bien reçu les instructions d'allumage ou d'extinction et permet d'avoir une solution de secours pour éteindre le feu en cas de problème.
+
+## Télécommande de garage
+
+Le même émetteur FS1000A peut envoyer le code d'une télécommande de garage 433 MHz à **code fixe** de 24 bits (EV1527 / rc-switch protocole 1). Les télécommandes à code tournant ne sont pas prises en charge.
+
+- Le code s'écrit en hexadécimal, sur 6 chiffres (`123ABC` par exemple).
+- `garage_code` dans `secrets.yaml` fournit la valeur initiale. Le champ **Garage Code** permet ensuite de la changer sans reflasher ; la valeur saisie est conservée et devient prioritaire sur `secrets.yaml`.
+- Les durées (T = 365 µs) et le nombre de répétitions (12) se règlent dans le script `garage_send` du YAML.
+
+La page web du module est protégée par mot de passe, car elle permet d'actionner le garage. Ne publiez jamais votre code.
 
 ## Fonctionnement du driver
 

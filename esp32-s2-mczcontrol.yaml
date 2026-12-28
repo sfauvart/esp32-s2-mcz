@@ -1,8 +1,9 @@
 esphome:
   name: esp32-s2-mcz-bridge
   friendly_name: "ESP32 S2 MCZ RF Control"
-  # remote_transmitter.non_blocking et les actions API utilisées ici
-  min_version: 2025.11.0
+  # Version avec laquelle cette configuration a été vérifiée
+  # (web_server.auth.type, remote_transmitter.non_blocking)
+  min_version: 2026.12.0
 
 esp32:
   board: lolin_s2_mini
@@ -33,6 +34,14 @@ api:
       then:
         - lambda: |-
             id(mcz).send_command(identifier, modes, user, power, fan1, fan2);
+    # Portail de garage : code hexadécimal de 6 chiffres (24 bits)
+    - action: send_garage_code
+      variables:
+        code: string
+      then:
+        - script.execute:
+            id: garage_send
+            code: !lambda return code;
 
 ota:
   - platform: esphome
@@ -59,6 +68,11 @@ web_server:
   # Pas de téléversement de firmware non authentifié depuis la page web
   # (/update reste disponible uniquement via le point d'accès de secours).
   ota: false
+  # Le module peut ouvrir le garage : pas d'accès anonyme à la page web.
+  auth:
+    type: digest
+    username: !secret web_username
+    password: !secret web_password
 
 external_components:
   - source:
@@ -93,6 +107,42 @@ script:
               static_cast<int>(id(rf_fan1).active_index().value_or(0)),
               static_cast<int>(id(rf_fan2).active_index().value_or(7)));
 
+  # Télécommande de garage à code fixe 24 bits (EV1527 / rc-switch protocole 1).
+  # Un code invalide est refusé : rien n'est émis.
+  - id: garage_send
+    parameters:
+      code: string
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return code.size() == 6 &&
+                     code.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
+          then:
+            - logger.log: "Garage : émission du code"
+            - remote_transmitter.transmit_rc_switch_raw:
+                transmitter_id: rf_tx
+                # Conversion hexadécimal -> binaire ("9" -> "1001")
+                code: !lambda |-
+                  const uint32_t value = strtoul(code.c_str(), nullptr, 16);
+                  std::string bits;
+                  for (int i = 23; i >= 0; i--)
+                    bits += ((value >> i) & 1) ? '1' : '0';
+                  return bits;
+                # Durées mesurées sur la télécommande d'origine (T = 365 µs)
+                protocol:
+                  pulse_length: 365
+                  sync: [1, 31]
+                  zero: [1, 3]
+                  one: [3, 1]
+                repeat:
+                  times: 12
+                  wait_time: 0us
+          else:
+            - logger.log:
+                level: ERROR
+                format: "Garage : code invalide (6 chiffres hexadécimaux attendus)"
+
 text:
   # Identifiant de la télécommande (7 chiffres, voir secrets.yaml)
   - platform: template
@@ -105,6 +155,18 @@ text:
     max_length: 8
     mode: text
     initial_value: !secret mcz_remote_id
+
+  # Code du garage en hexadécimal (6 chiffres, voir secrets.yaml)
+  - platform: template
+    name: "Garage Code"
+    id: garage_code
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_length: 6
+    max_length: 6
+    mode: password
+    initial_value: !secret garage_code
 
 select:
   # L'ordre des options correspond à la valeur envoyée (index 0, 1, 2…)
@@ -176,6 +238,14 @@ button:
           id: rf_mode
           option: "OFF"
       - script.execute: mcz_send
+
+  - platform: template
+    name: "Garage Actionner"
+    icon: mdi:garage
+    on_press:
+      - script.execute:
+          id: garage_send
+          code: !lambda return id(garage_code).state;
 
   - platform: restart
     name: "Redémarrer"
